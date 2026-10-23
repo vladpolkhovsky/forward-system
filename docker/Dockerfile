@@ -1,5 +1,5 @@
 # Стадия с Node.js
-FROM node:22-alpine AS nodejs
+FROM node:24-alpine AS nodejs
 
 COPY ./forward-system-frontend /usr/src/forward-system-fronted
 WORKDIR /usr/src/forward-system-fronted
