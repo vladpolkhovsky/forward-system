@@ -169,31 +169,6 @@ services:
       - production
       - yandex
 
-  kafka-ui:
-    image: provectuslabs/kafka-ui
-    container_name: kafka-ui
-    ports:
-      - "9090:8080"
-    restart: always
-    deploy:
-      resources:
-        limits:
-          cpus: '1.0'
-          memory: '1g'
-        reservations:
-          cpus: '1.0'
-          memory: '1g'
-    cpuset: "0-2"
-    environment:
-      - KAFKA_CLUSTERS_0_NAME=local
-      - KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS=kafka:9092
-    networks:
-      - nginx-net
-    profiles:
-      - production
-      - yandex
-      - dependency
-
   adminer:
     image: adminer
     restart: always
