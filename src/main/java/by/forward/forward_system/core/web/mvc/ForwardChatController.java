@@ -116,6 +116,7 @@ public class ForwardChatController {
             .count();
 
         long reviewed = reviewRequestsBy.stream()
+            .filter(reviewRequest -> !reviewRequest.isReviewRejected())
             .map(ReviewRequestProjection::getReviewIsReviewed)
             .filter(BooleanUtils::isTrue)
             .count();

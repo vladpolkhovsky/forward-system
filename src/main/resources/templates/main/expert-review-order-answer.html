@@ -36,11 +36,12 @@
                 <div class="collapse" th:id="${older.getId()}">
                     <div class="card card-body">
                         <p>Сообщение от менеджера: <span th:text="${older.getReviewMessage()}"></span></p>
-                        <p>Сообщение от эксперта: <span th:text="${older.getReviewVerdict()}"></span></p>
-                        <p>Оценка эксперта: <span th:text="${older.getReviewVerdictMark()}"></span></p>
+                        <p th:if="${older.isRejected()}">Отклонено. Причина: <span th:text="${older.getReviewVerdict()}"></span></p>
+                        <p th:unless="${older.isRejected()}">Сообщение от эксперта: <span th:text="${older.getReviewVerdict()}"></span></p>
+                        <p th:unless="${older.isRejected()}">Оценка эксперта: <span th:text="${older.getReviewVerdictMark()}"></span></p>
                         <p><a target="_blank" th:href="|/load-file/| + ${older.getAttachmentId()}">Файл на проверку</a>
                         </p>
-                        <a th:href="|/load-file/| + ${older.getReviewFileId()}"
+                        <a th:if="${older.getReviewFileId()}" th:href="|/load-file/| + ${older.getReviewFileId()}"
                            th:text="|Заполненная форма отчёта|"></a>
                     </div>
                 </div>
@@ -105,8 +106,32 @@
                        type="text">
                 <h3 class="mt-3">Заполненная форма отчёта</h3>
                 <input class="form-control mt-3" name="verdict-file" required type="file">
-                <div class="row">
-                    <input class="btn btn-primary mt-3 mb-3" type="submit" value="Отправить">
+                <div class="d-flex flex-wrap gap-2 my-3">
+                    <button class="btn btn-primary" type="submit">Отправить</button>
+                    <button class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#rejectReviewModal"
+                            type="button">Отклонить работу</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <div class="modal fade" id="rejectReviewModal" tabindex="-1" aria-labelledby="rejectReviewTitle" aria-hidden="true">
+        <div class="modal-dialog">
+            <form class="modal-content" method="post"
+                  th:action="|/expert-review-order-reject/${review.getOrderId()}/${review.getId()}|">
+                <div class="modal-header">
+                    <h2 class="modal-title fs-5" id="rejectReviewTitle">Отклонить работу</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Закрыть"></button>
+                </div>
+                <div class="modal-body">
+                    <label class="form-label" for="rejectionReason">Причина отклонения</label>
+                    <textarea class="form-control" id="rejectionReason" name="reason" rows="4" required
+                              th:maxlength="${maxRejectionReasonLength}"></textarea>
+                    <div class="form-text">Комментарий будет отправлен в чат заказа. Оценка не выставляется.</div>
+                </div>
+                <div class="modal-footer">
+                    <button class="btn btn-secondary" type="button" data-bs-dismiss="modal">Отмена</button>
+                    <button class="btn btn-danger" type="submit">Отклонить работу</button>
                 </div>
             </form>
         </div>
@@ -117,6 +142,12 @@
             input.addEventListener('click', e => {
                 document.getElementById('verdict-mark').value = e.target.id.substring(e.target.id.indexOf('-') + 1);
             })
+        });
+        const rejectReviewModal = document.getElementById('rejectReviewModal');
+        const rejectionReason = document.getElementById('rejectionReason');
+        rejectReviewModal.addEventListener('shown.bs.modal', () => rejectionReason.focus());
+        rejectionReason.addEventListener('input', () => {
+            rejectionReason.setCustomValidity(rejectionReason.value.trim() ? '' : 'Укажите причину отклонения');
         });
     </script>
 </div>

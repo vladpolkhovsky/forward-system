@@ -1,5 +1,6 @@
 package by.forward.forward_system.core.jpa.repository.projections;
 
+import by.forward.forward_system.core.jpa.model.ReviewEntity;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
@@ -28,7 +29,8 @@ public class ReviewProjectionDto {
                                LocalDateTime reviewedAt,
                                String orderName,
                                Boolean isReviewed,
-                               Boolean isAccepted) {
+                               Boolean isAccepted,
+                               String reviewMark) {
         this.orderTechNumber = new BigDecimal(orderTechNumber);
         this.orderId = orderId;
         this.reviewId = reviewId;
@@ -36,7 +38,8 @@ public class ReviewProjectionDto {
         this.reviewedAt = reviewedAt;
         this.orderName = orderName;
         this.isReviewed = isReviewed;
-        this.reviewStatusName = getStatusRus(isReviewed, isAccepted);
+        this.isAccepted = isAccepted;
+        this.reviewStatusName = ReviewEntity.isRejectedMark(reviewMark) ? "Отклонено" : getStatusRus(isReviewed, isAccepted);
     }
 
     private static String getStatusRus(Boolean isReviewed,

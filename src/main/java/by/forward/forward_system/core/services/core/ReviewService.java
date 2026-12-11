@@ -17,8 +17,11 @@ import by.forward.forward_system.core.utils.ChatNames;
 import by.forward.forward_system.core.utils.Constants;
 import lombok.AllArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.util.HtmlUtils;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -29,6 +32,9 @@ import java.util.stream.Collectors;
 @AllArgsConstructor
 public class ReviewService {
 
+    public static final int MAX_REJECTION_REASON_LENGTH = 2000;
+    private static final Set<String> REVIEW_GRADES = Set.of("5", "5-", "4+", "4", "4-", "3+", "3", "3-", "2");
+
     private final UserRepository userRepository;
     private final OrderRepository orderRepository;
     private final AttachmentRepository attachmentRepository;
@@ -38,6 +44,7 @@ public class ReviewService {
     private final ChatRepository chatRepository;
     private final ChatMessageTypeRepository chatMessageTypeRepository;
     private final ApplicationEventPublisher applicationEventPublisher;
+    private final ForwardOrderReviewRequestRepository forwardOrderReviewRequestRepository;
 
     public ReviewEntity saveNewReviewRequest(Long orderId, Long expertId, Long attachmentId, String messageText, AttachmentEntity additionalFile) {
         ReviewEntity reviewEntity = new ReviewEntity();
@@ -65,8 +72,9 @@ public class ReviewService {
         return save;
     }
 
+    @Transactional
     public ReviewEntity updateReviewRequest(Long orderId, Long expertId, Long reviewId, Long attachmentId, String messageText, AttachmentEntity additionalFile) {
-        ReviewEntity reviewEntity = reviewRepository.findById(reviewId).orElseThrow(() -> new RuntimeException("Review not found"));
+        ReviewEntity reviewEntity = getPendingReviewForUpdate(orderId, reviewId);
 
         if (additionalFile != null) {
             reviewEntity.setAdditionalAttachment(additionalFile);
@@ -100,6 +108,7 @@ public class ReviewService {
         reviewEntity.setAttachment(attachmentEntity);
         reviewEntity.setReviewMessage(reviewDto.getReviewMessage());
         reviewEntity.setReviewVerdict(reviewDto.getReviewVerdict());
+        reviewEntity.setReviewMark(reviewDto.isRejected() ? ReviewEntity.REJECTED_MARK : reviewDto.getReviewVerdictMark());
         reviewEntity.setIsReviewed(reviewDto.getIsReviewed());
         reviewEntity.setIsAccepted(reviewDto.getIsAccepted());
         reviewEntity.setReviewedBy(userEntity);
@@ -125,7 +134,8 @@ public class ReviewService {
         reviewDto.setReviewedByUserId(reviewEntity.getReviewedBy().getId());
         reviewDto.setReviewDate(reviewEntity.getReviewDate());
         reviewDto.setCreatedAt(reviewEntity.getCreatedAt());
-        reviewDto.setReviewVerdictMark(reviewEntity.getReviewMark());
+        reviewDto.setReviewVerdictMark(reviewEntity.getGrade());
+        reviewDto.setRejected(reviewEntity.isRejected());
         if (reviewEntity.getReviewAttachment() != null) {
             reviewDto.setReviewFileId(reviewEntity.getReviewAttachment().getId());
         }
@@ -147,6 +157,8 @@ public class ReviewService {
     }
 
     private String getStatusRus(ReviewEntity t) {
+        if (t.isRejected())
+            return "Отклонено";
         if (!t.getIsReviewed())
             return "Не проверено";
         if (t.getIsAccepted()) {
@@ -191,8 +203,58 @@ public class ReviewService {
     }
 
     @Transactional
-    public void saveVerdict(Long reviewId, String verdict, String verdictMark, Long fileId) {
-        ReviewEntity reviewEntity = reviewRepository.findById(reviewId).orElseThrow(() -> new RuntimeException("Review not found"));
+    public void rejectReview(Long orderId, Long reviewId, Long expertId, String reason) {
+        String comment = reason.strip();
+        if (comment.isBlank() || comment.length() > MAX_REJECTION_REASON_LENGTH) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Укажите причину отклонения (до 2000 символов)");
+        }
+        ReviewEntity review = getPendingReviewForUpdate(orderId, reviewId);
+        checkAssignedExpert(review, expertId);
+
+        Long chatId = forwardOrderReviewRequestRepository.findFirstByReview_Id(reviewId)
+            .map(ForwardOrderReviewRequestEntity::getForwardOrder)
+            .map(ForwardOrderEntity::getAdminChat)
+            .map(ChatEntity::getId)
+            .orElseGet(() -> orderService.getOrderMainChat(orderId));
+        if (chatId == null) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Чат заказа не найден");
+        }
+
+        review.setIsReviewed(true);
+        review.setIsAccepted(true); // Do not queue an expert's refusal for verdict approval.
+        review.setReviewDate(LocalDateTime.now());
+        review.setReviewVerdict(comment);
+        review.setReviewMark(ReviewEntity.REJECTED_MARK);
+
+        messageService.sendMessage(ChatNames.EXPERT_USER_ID, true, chatId,
+            "Работа отклонена, изучите причину и отправьте другому эксперту на проверку\n\nПричина: "
+                + HtmlUtils.htmlEscape(comment), List.of());
+        orderService.changeStatus(orderId, OrderStatus.REVIEW, OrderStatus.FINALIZATION);
+    }
+
+    private ReviewEntity getPendingReviewForUpdate(Long orderId, Long reviewId) {
+        ReviewEntity review = reviewRepository.findByIdForUpdate(reviewId)
+            .filter(entity -> entity.getOrder().getId().equals(orderId))
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Запрос на проверку не найден"));
+        if (review.getIsReviewed()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Запрос на проверку уже закрыт");
+        }
+        return review;
+    }
+
+    private void checkAssignedExpert(ReviewEntity review, Long expertId) {
+        if (!review.getReviewedBy().getId().equals(expertId)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Запрос назначен другому эксперту");
+        }
+    }
+
+    @Transactional
+    public void saveVerdict(Long orderId, Long reviewId, Long expertId, String verdict, String verdictMark, Long fileId) {
+        if (!REVIEW_GRADES.contains(verdictMark)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Недопустимая оценка");
+        }
+        ReviewEntity reviewEntity = getPendingReviewForUpdate(orderId, reviewId);
+        checkAssignedExpert(reviewEntity, expertId);
         AttachmentEntity attachment = attachmentRepository.findById(fileId).orElseThrow(() -> new RuntimeException("Attachment not found"));
 
         reviewEntity.setIsReviewed(true);
@@ -262,6 +324,9 @@ public class ReviewService {
 
     public void acceptReview(Long orderId, Long reviewId, Boolean verdict, Boolean sendToChat) {
         ReviewEntity reviewEntity = reviewRepository.findById(reviewId).orElseThrow(() -> new RuntimeException("Review not found"));
+        if (reviewEntity.isRejected()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Отклонённый запрос не содержит рецензии");
+        }
         reviewEntity.setIsAccepted(true);
         reviewEntity = reviewRepository.save(reviewEntity);
 

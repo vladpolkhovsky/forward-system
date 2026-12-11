@@ -5,6 +5,7 @@ export interface OrderReviewDto {
     orderId: number,
     orderTechNumber: string,
     isApproved: boolean,
+    rejected: boolean,
     requestText: string,
     resultText: string,
     resultMark: string,

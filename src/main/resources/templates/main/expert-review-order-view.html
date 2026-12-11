@@ -26,12 +26,13 @@
                 <a th:href="${isManager ? '/view-order/' : '/order-info/'} + ${orderId}">ТЗ <strong th:text="'№' + ${techNumber}"></strong></a>
             </p>
 
-            <p th:if="${isManager}">Работу проверял: <span class="fw-bold" th:text="${expertUsername}"></span></p>
+            <p th:if="${isManager}">Эксперт: <span class="fw-bold" th:text="${expertUsername}"></span></p>
+            <p th:if="${review.isRejected()}"><span class="badge text-bg-danger">Отклонено</span></p>
 
             <p class="mb-0"
                th:text="|Дата создания запроса : | + ${#temporals.format(review.getCreatedAt(), 'dd.MM.yyyy HH:mm')}"></p>
             <p class="mt-1" th:if="${review.getReviewDate()}"
-               th:text="|Дата проверки : | + ${#temporals.format(review.getReviewDate(), 'dd.MM.yyyy HH:mm')}"></p>
+               th:text="${(review.isRejected() ? 'Дата отклонения: ' : 'Дата проверки: ') + #temporals.format(review.getReviewDate(), 'dd.MM.yyyy HH:mm')}"></p>
             <p class="mt-1" th:text="|Дата проверки : ещё не проверено.|" th:unless="${review.getReviewDate()}"></p>
 
             <p th:if="${isManager}">Вердикты по работе: <span th:if="${olderReviews.isEmpty()}" th:text="|нет прошлых вердиктов|"></span></p>
@@ -52,11 +53,12 @@
                         <p class="mt-1" th:text="|Дата проверки : ещё не проверено.|"
                            th:unless="${older.getReviewDate()}"></p>
                         <p>Сообщение от менеджера: <span th:text="${older.getReviewMessage()}"></span></p>
-                        <p>Сообщение от эксперта: <span th:text="${older.getReviewVerdict()}"></span></p>
-                        <p>Оценка эксперта: <span th:text="${older.getReviewVerdictMark()}"></span></p>
+                        <p th:if="${older.isRejected()}">Отклонено. Причина: <span th:text="${older.getReviewVerdict()}"></span></p>
+                        <p th:unless="${older.isRejected()}">Сообщение от эксперта: <span th:text="${older.getReviewVerdict()}"></span></p>
+                        <p th:unless="${older.isRejected()}">Оценка эксперта: <span th:text="${older.getReviewVerdictMark()}"></span></p>
                         <p><a target="_blank" th:href="|/load-file/| + ${older.getAttachmentId()}">Файл, который
                             проверял эксперт.</a></p>
-                        <a th:href="|/load-file/| + ${older.getReviewFileId()}"
+                        <a th:if="${older.getReviewFileId()}" th:href="|/load-file/| + ${older.getReviewFileId()}"
                            th:text="|Заполненная форма отчёта|"></a>
                     </div>
                 </div>
@@ -72,12 +74,13 @@
             <p class="mt-3" th:if="${additionalFileId}"><a target="_blank"
                                                            th:href="|/load-file/| + ${additionalFileId}">Дополнительно приложенный файл от
                 менеджера.</a></p>
-            <h3 class="mt-3">Отзыв эксперта:</h3>
+            <h3 class="mt-3" th:text="${review.isRejected() ? 'Причина отклонения:' : 'Отзыв эксперта:'}"></h3>
             <textarea class="form-control mt-3" readonly rows="10" th:text="${review.getReviewVerdict()}"></textarea>
-            <h3 class="mt-3">Общая оценка эксперта:</h3>
-            <input class="form-control mt-3 mb-3" readonly th:value="${review.getReviewVerdictMark()}" type="text"/>
-            <p><a class="mt-3" th:href="|/load-file/| + ${review.getReviewFileId()}">Скачать рецензию</a></p>
-            <div class="row mt-3" th:if="${!review.getIsAccepted() && review.getIsReviewed() && isManager}">
+            <h3 class="mt-3" th:unless="${review.isRejected()}">Общая оценка эксперта:</h3>
+            <input class="form-control mt-3 mb-3" readonly th:unless="${review.isRejected()}"
+                   th:value="${review.getReviewVerdictMark()}" type="text"/>
+            <p th:if="${review.getReviewFileId()}"><a class="mt-3" th:href="|/load-file/| + ${review.getReviewFileId()}">Скачать рецензию</a></p>
+            <div class="row mt-3" th:if="${!review.isRejected() && !review.getIsAccepted() && review.getIsReviewed() && isManager}">
                 <div class="col-5 mt-3">
                     <div class="row">
                         <a class="btn btn-success"

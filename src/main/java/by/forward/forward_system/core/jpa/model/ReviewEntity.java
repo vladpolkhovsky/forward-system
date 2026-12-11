@@ -11,6 +11,9 @@ import java.time.LocalDateTime;
 @Entity
 @Table(name = "reviews", schema = "forward_system")
 public class ReviewEntity {
+    // Reserved outcome in review_mark; unlike a grade, it is not shown as a mark.
+    public static final String REJECTED_MARK = "REJECTED";
+
     @Id
     @GeneratedValue(strategy = GenerationType.SEQUENCE, generator = "forward_system.id_seq")
     @Column(name = "id", nullable = false)
@@ -57,4 +60,15 @@ public class ReviewEntity {
     @Column(name = "created_at", nullable = false)
     private LocalDateTime createdAt;
 
+    public boolean isRejected() {
+        return isRejectedMark(reviewMark);
+    }
+
+    public static boolean isRejectedMark(String mark) {
+        return REJECTED_MARK.equals(mark);
+    }
+
+    public String getGrade() {
+        return isRejected() ? null : reviewMark;
+    }
 }

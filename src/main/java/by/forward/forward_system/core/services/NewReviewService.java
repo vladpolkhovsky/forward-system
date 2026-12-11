@@ -80,16 +80,18 @@ public class NewReviewService {
         CalendarGroupParticipantStatusDto calendarGroupStatus = newCalendarService.getGroupParticipantsStatus(expertCalendarGroupId,
             currentDay.minusDays(1), currentDay.plusDays(1));
 
-        Optional<UserEntity> currentAssignedExpert = order.getOrderParticipants().stream()
+        List<Long> rejectedExpertIds = reviewRepository.findExpertIdsByMark(order.getId(), attachment.getId(), ReviewEntity.REJECTED_MARK);
+        Optional<OrderParticipantEntity> currentAssignment = order.getOrderParticipants().stream()
             .filter(t -> t.getParticipantsType().getType() == ParticipantType.EXPERT)
-            .map(OrderParticipantEntity::getUser)
             .findAny();
+        Optional<UserEntity> currentAssignedExpert = currentAssignment.map(OrderParticipantEntity::getUser)
+            .filter(user -> !rejectedExpertIds.contains(user.getId()));
 
         String dayKey = DateTimeFormatter.ofPattern("dd.MM.yyyy").format(currentDay);
         UserEntity expert = currentAssignedExpert.or(() -> calendarGroupStatus.getDays()
-                .getOrDefault(dayKey, List.of()).stream().findAny().map(UserEntity::of))
-            .orElseThrow(() -> new IllegalArgumentException("no active expert found for group id %s and date %s"
-                .formatted(expertCalendarGroupId, dayKey)));
+                .getOrDefault(dayKey, List.of()).stream()
+                .filter(id -> !rejectedExpertIds.contains(id)).findAny().map(UserEntity::of))
+            .orElseThrow(() -> new IllegalArgumentException("Нет доступного эксперта на сегодня. Назначьте эксперта вручную."));
 
         String userComment = StringUtils.defaultString(StringUtils.trimToNull(createRequest.getRequestText()),
             "<Текст не указан>");
@@ -111,6 +113,10 @@ public class NewReviewService {
         reviewRepository.save(reviewEntity);
 
         if (currentAssignedExpert.isEmpty()) {
+            currentAssignment.ifPresent(participant -> {
+                order.getOrderParticipants().remove(participant);
+                orderParticipantRepository.delete(participant);
+            });
             OrderParticipantEntity expertParticipant = new OrderParticipantEntity();
             expertParticipant.setUser(expert);
             expertParticipant.setOrder(order);
@@ -134,7 +140,7 @@ public class NewReviewService {
 
     @Transactional
     public void deleteReview(Long reviewId, Long chatId) {
-        ReviewEntity reviewEntity = reviewRepository.findById(reviewId).orElseThrow(() -> new IllegalArgumentException("review with id " + reviewId + " not found"));
+        ReviewEntity reviewEntity = reviewRepository.findByIdForUpdate(reviewId).orElseThrow(() -> new IllegalArgumentException("review with id " + reviewId + " not found"));
 
         if (reviewEntity.getIsReviewed()) {
             throw new IllegalArgumentException("Данный запрос уже проверен. Нельзя удалить.");

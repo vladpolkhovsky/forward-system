@@ -19,6 +19,7 @@ public class ReviewDto {
     private Long reviewFileId;
     private Boolean isReviewed;
     private Boolean isAccepted;
+    private boolean rejected;
     private Long reviewedByUserId;
     private LocalDateTime reviewDate;
     private LocalDateTime createdAt;

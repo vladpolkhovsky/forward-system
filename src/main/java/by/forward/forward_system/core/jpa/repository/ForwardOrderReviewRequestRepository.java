@@ -2,7 +2,9 @@ package by.forward.forward_system.core.jpa.repository;
 
 import by.forward.forward_system.core.jpa.model.ForwardOrderReviewRequestEntity;
 import by.forward.forward_system.core.jpa.repository.projections.ReviewRequestProjection;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.stereotype.Repository;
@@ -12,6 +14,10 @@ import java.util.Optional;
 
 @Repository
 public interface ForwardOrderReviewRequestRepository extends JpaRepository<ForwardOrderReviewRequestEntity, Long> {
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("from ForwardOrderReviewRequestEntity where id = :id")
+    Optional<ForwardOrderReviewRequestEntity> findByIdForUpdate(Long id);
+
     @Query(value = """
         select rr.id as id,
                 rr.forwardOrder.id as forwardOrderId,

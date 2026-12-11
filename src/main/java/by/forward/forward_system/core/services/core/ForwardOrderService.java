@@ -338,6 +338,10 @@ public class ForwardOrderService {
         ForwardOrderReviewRequestEntity requestEntity = forwardOrderReviewRequestRepository.findById(forwardOrderReviewRequestId)
             .orElseThrow(() -> new RuntimeException("Invalid forward order request id: " + forwardOrderReviewRequestId));
 
+        if (requestEntity.getReview() == null || requestEntity.getReview().getReviewAttachment() == null) {
+            throw new IllegalStateException("Нет рецензии для отправки в чат");
+        }
+
         ChatEntity chat = requestEntity.getForwardOrder()
             .getChat();
 

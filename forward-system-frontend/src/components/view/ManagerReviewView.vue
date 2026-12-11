@@ -88,7 +88,7 @@ function handleSearchClick(page: number = 0) {
               <div class="col-12">
                 <Accordion name="Проверки ТЗ">
                   <AccordionItem
-                      :name="`Запрос от ${cReview.createdAt} (${cReview.isApproved ? 'Проверено' : 'Не проверено'})`"
+                      :name="`Запрос от ${cReview.createdAt} (${cReview.rejected ? 'Отклонено' : cReview.isApproved ? 'Проверено' : 'Не проверено'})`"
                       :open="index == 0" v-for="(cReview, index) in review.reviews">
                     <div class="input-group input-group-sm  mb-2" v-if="cReview.resultMark">
                       <span class="input-group-text">Оценка эксперта</span>

@@ -14,7 +14,7 @@ import java.util.List;
 public interface ReviewMapper {
 
     @Mapping(target = "resultText", source = "reviewVerdict")
-    @Mapping(target = "resultMark", source = "reviewMark")
+    @Mapping(target = "resultMark", source = "grade")
     @Mapping(target = "resultFile", source = "reviewAttachment")
     @Mapping(target = "resultDate", source = "reviewDate", dateFormat = "dd.MM.yyyy HH:mm")
     @Mapping(target = "requestText", source = "reviewMessage")

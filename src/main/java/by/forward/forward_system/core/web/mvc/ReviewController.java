@@ -20,14 +20,18 @@ import by.forward.forward_system.core.services.ui.UserUiService;
 import lombok.AllArgsConstructor;
 import lombok.SneakyThrows;
 import org.apache.commons.lang3.StringUtils;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Controller;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.ui.Model;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.view.RedirectView;
 
 import java.util.*;
@@ -45,6 +49,15 @@ public class ReviewController {
     private final OrderService orderService;
     private final AttachmentService attachmentService;
     private final ForwardOrderReviewRequestRepository forwardOrderReviewRequestRepository;
+
+    @ExceptionHandler(ResponseStatusException.class)
+    public ModelAndView handleReviewError(ResponseStatusException exception) {
+        ModelAndView view = new ModelAndView("error");
+        view.setStatus(exception.getStatusCode());
+        view.addObject("code", exception.getStatusCode().value());
+        view.addObject("message", exception.getReason());
+        return view;
+    }
 
     @GetMapping(value = "/review-order")
     public String reviewSelector(Model model) {
@@ -87,6 +100,12 @@ public class ReviewController {
         userUiService.checkAccessManager();
 
         OrderUiDto order = orderUiService.getOrder(orderId);
+        ForwardOrderReviewRequestEntity forwardRequest = forwardOrderReviewRequestId == null ? null :
+            forwardOrderReviewRequestRepository.findById(forwardOrderReviewRequestId)
+                .filter(request -> orderId.equals(request.getForwardOrder().getOrder().getId()))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Запрос на проверку не найден"));
+        Long rejectedExpertId = Optional.ofNullable(forwardRequest).map(ForwardOrderReviewRequestEntity::getReview)
+            .filter(ReviewEntity::isRejected).map(ReviewEntity::getReviewedBy).map(UserEntity::getId).orElse(null);
 
         List<ChatAttachmentProjectionDto> chatAttachments = orderUiService.getOrderMainChatAttachments(orderId).stream()
             .map(t -> new ChatAttachmentProjectionDto(
@@ -101,6 +120,7 @@ public class ReviewController {
 
         List<AuthorUiDto> authors = authorUiService.getAllAuthorsFast().stream()
             .filter(AuthorUiDto::getIsAuthor)
+            .filter(author -> !author.getId().equals(rejectedExpertId))
             .toList();
 
         List<UserSelectionUiDto> selection = authors.stream()
@@ -115,16 +135,14 @@ public class ReviewController {
             .contains(OrderStatus.byName(order.getOrderStatus()));
 
         String messageText = null;
-        if (forwardOrderReviewRequestId != null) {
-            ForwardOrderReviewRequestEntity requestEntity = forwardOrderReviewRequestRepository.findById(forwardOrderReviewRequestId)
-                .orElseThrow(() -> new RuntimeException("Not found forwardOrderReviewRequest by Id : " + forwardOrderReviewRequestId));
+        if (forwardRequest != null) {
             messageText = """
                 Прошу проверить работу автора %s по ТЗ %s.
                 При создании запроса на проверку автор указал следующее сообщение:
                 ---
                 %s
                 ---
-                """.formatted(requestEntity.getRequestByUser().getUsername(), requestEntity.getForwardOrder().getOrder().getTechNumber(), requestEntity.getNote());
+                """.formatted(forwardRequest.getRequestByUser().getUsername(), order.getTechNumber(), forwardRequest.getNote());
         }
 
         String techNumber = order.getTechNumber().toString();
@@ -158,7 +176,7 @@ public class ReviewController {
 
     @GetMapping(value = "/expert-review-order-answer/{orderId}/{reviewId}")
     public String expertAnswer(Model model, @PathVariable Long orderId, @PathVariable Long reviewId) {
-        ReviewDto reviewById = reviewService.getReviewById(reviewId);
+        ReviewDto reviewById = getReviewForAnswer(orderId, reviewId);
         List<ReviewDto> olderReviews = reviewService.getOlderReviews(orderId);
 
         model.addAttribute("menuName", "Проверьте работу и напишите вердикт.");
@@ -167,21 +185,24 @@ public class ReviewController {
         model.addAttribute("review", reviewById);
         model.addAttribute("additionalFile", reviewById.getAdditionalAttachmentId());
         model.addAttribute("orderId", orderId);
+        model.addAttribute("maxRejectionReasonLength", ReviewService.MAX_REJECTION_REASON_LENGTH);
 
         return "main/expert-review-order-answer";
     }
 
     @SneakyThrows
     @PostMapping(value = "/expert-review-order-answer/{orderId}/{reviewId}")
+    @Transactional
     public RedirectView expertAnswer(@PathVariable Long orderId,
                                      @PathVariable Long reviewId,
                                      @RequestParam("verdict") String verdict,
                                      @RequestParam("verdict-mark") String verdictMark,
                                      @RequestParam("verdict-file") MultipartFile file) {
 
+        ReviewDto review = getReviewForAnswer(orderId, reviewId);
         AttachmentEntity attachmentEntity = attachmentService.saveAttachment(file.getOriginalFilename(), file.getBytes());
 
-        reviewService.saveVerdict(reviewId, verdict, verdictMark, attachmentEntity.getId());
+        reviewService.saveVerdict(orderId, reviewId, review.getReviewedByUserId(), verdict, verdictMark, attachmentEntity.getId());
 
         orderService.notifyVerdictSaved(orderId);
 
@@ -197,6 +218,28 @@ public class ReviewController {
         orderService.changeStatus(orderId, OrderStatus.FINALIZATION);
 
         return new RedirectView("/main");
+    }
+
+    @PostMapping("/expert-review-order-reject/{orderId}/{reviewId}")
+    public RedirectView rejectReview(@PathVariable Long orderId,
+                                     @PathVariable Long reviewId,
+                                     @RequestParam("reason") String reason) {
+        reviewService.rejectReview(orderId, reviewId, userUiService.getCurrentUserId(), reason);
+        return new RedirectView("/expert-review-requests");
+    }
+
+    private ReviewDto getReviewForAnswer(Long orderId, Long reviewId) {
+        ReviewDto review = reviewService.getReviewById(reviewId);
+        if (!orderId.equals(review.getOrderId())) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Запрос на проверку не найден");
+        }
+        if (!userUiService.getCurrentUserId().equals(review.getReviewedByUserId())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Запрос назначен другому эксперту");
+        }
+        if (review.getIsReviewed()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Запрос на проверку уже закрыт");
+        }
+        return review;
     }
 
     @GetMapping(value = "/edit-review-order/{orderId}/{reviewId}")
@@ -311,7 +354,21 @@ public class ReviewController {
                                           @RequestParam("attachmentId") Long attachmentId,
                                           @RequestParam("reviewText") String messageText,
                                           @RequestParam(value = "additionalFile", required = false) MultipartFile additionalFile) {
+        userUiService.checkAccessManager();
 
+        ForwardOrderReviewRequestEntity forwardRequest = null;
+        if (reviewId == null && forwardOrderReviewRequestId != null) {
+            forwardRequest = forwardOrderReviewRequestRepository.findByIdForUpdate(forwardOrderReviewRequestId)
+                .filter(request -> orderId.equals(request.getForwardOrder().getOrder().getId()))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Запрос на проверку не найден"));
+            ReviewEntity previousReview = forwardRequest.getReview();
+            if (previousReview != null && !previousReview.isRejected()) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Запрос на проверку данного файла уже существует");
+            }
+            if (previousReview != null && expertId.equals(previousReview.getReviewedBy().getId())) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Выберите другого эксперта");
+            }
+        }
 
         AttachmentEntity additionalAttachment = null;
 
@@ -322,20 +379,12 @@ public class ReviewController {
         if (reviewId == null) {
             ReviewEntity reviewEntity = reviewService.saveNewReviewRequest(orderId, expertId, attachmentId, messageText, additionalAttachment);
 
-            if (forwardOrderReviewRequestId != null) {
-                ForwardOrderReviewRequestEntity reviewRequestEntity = forwardOrderReviewRequestRepository.findById(forwardOrderReviewRequestId)
-                    .orElseThrow(() -> new RuntimeException("reviewRequestEntity not found " + forwardOrderReviewRequestId));
-
-                if (reviewRequestEntity.getReview() != null) {
-                    throw new RuntimeException("Запрос на проверку данного файла уже существует!");
-                }
-
-                reviewRequestEntity.setDone(true);
-                reviewRequestEntity.setReview(reviewEntity);
-                forwardOrderReviewRequestRepository.save(reviewRequestEntity);
+            if (forwardRequest != null) {
+                forwardRequest.setDone(true);
+                forwardRequest.setReview(reviewEntity);
 
                 return new RedirectView("/forward/main?forwardOrderId=%d&chatId=%d#main-view"
-                    .formatted(reviewRequestEntity.getForwardOrder().getId(), reviewRequestEntity.getForwardOrder().getChat().getId()));
+                    .formatted(forwardRequest.getForwardOrder().getId(), forwardRequest.getForwardOrder().getChat().getId()));
             }
 
             orderService.changeStatus(orderId, OrderStatus.REVIEW);

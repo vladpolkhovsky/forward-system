@@ -475,11 +475,12 @@ function handleDeleteExpertFromOrder() {
             <i class="bi bi-files me-1"></i>Проверки работы
           </h5>
           <Accordion
-              :name="'Проверно ' + orderReviews.filter(t => t.isApproved).length +
+              :name="'Проверено ' + orderReviews.filter(t => t.isApproved && !t.rejected).length +
+              ' / Отклонено ' + orderReviews.filter(t => t.rejected).length +
               ' / Не проверено ' + orderReviews.filter(t => !t.isApproved).length + ' / Всего ' + orderReviews.length">
             <template v-if="orderReviews && orderReviews.length > 0">
               <AccordionItem
-                  :name="'Запрос от ' + review.createdAt + ' (' + (review.isApproved ? 'Проверено' : 'Не проверено') + ')'"
+                  :name="'Запрос от ' + review.createdAt + ' (' + (review.rejected ? 'Отклонено' : review.isApproved ? 'Проверено' : 'Не проверено') + ')'"
                   :open="index == 0"
                   v-for="(review, index) in orderReviews">
                 <ul class="list-group list-group-flush">
@@ -495,11 +496,11 @@ function handleDeleteExpertFromOrder() {
                     <figure class="m-0 p-0">
                       <blockquote class="blockquote">
                         <pre class="mb-1 fs-7 line-break montserrat">{{ review.resultText }}</pre>
-                        <p class="m-0 mt-2 mb-2 fs-7 line-break montserrat">Оценка <strong>{{
+                         <p class="m-0 mt-2 mb-2 fs-7 line-break montserrat" v-if="!review.rejected">Оценка <strong>{{
                             review.resultMark
                           }}</strong></p>
                       </blockquote>
-                      <figcaption class="blockquote-footer mb-0">Сообщение от эксперта</figcaption>
+                       <figcaption class="blockquote-footer mb-0">{{ review.rejected ? 'Причина отклонения' : 'Сообщение от эксперта' }}</figcaption>
                     </figure>
                   </li>
                   <li class="list-group-item p-1">
@@ -519,7 +520,7 @@ function handleDeleteExpertFromOrder() {
                   <li class="list-group-item p-1">
                     <a class="btn btn-sm btn-primary d-block m-2" target="_blank"
                        :href="'/expert-review-order-view/' + review.orderId + '/' + review.id">
-                      Открыть карточку запроса ({{ (review.isApproved ? 'Проверено' : 'Не проверено') }})</a>
+                       Открыть карточку запроса</a>
                     <a class="btn btn-sm btn-danger d-block m-2" target="_blank"
                        v-if="hasAuthorityManager(user.authorities) && !review.isApproved"
                        @click="handleDeleteReview(review.id)">

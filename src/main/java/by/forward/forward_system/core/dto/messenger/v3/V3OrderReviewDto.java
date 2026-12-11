@@ -15,6 +15,7 @@ public class V3OrderReviewDto {
     private Long orderId;
     private String orderTechNumber;
     private Boolean isApproved;
+    private boolean rejected;
     private String requestText;
     private String resultText;
     private String resultMark;
