@@ -41,8 +41,11 @@ public class AppConfig {
     @Value("${aws.aws_secret_access_key}")
     private String awsSecretKey;
 
-    @Value("${telegram.bot_token}")
-    private String botToken;
+    @Value("${aws.s3.endpoint:storage.yandexcloud.net}")
+    private String s3Endpoint;
+
+    @Value("${aws.s3.path-style-access:false}")
+    private boolean s3PathStyleAccess;
 
     @Value("${telegram.customer_bot_token}")
     private String customerTelegramToken;
@@ -69,11 +72,6 @@ public class AppConfig {
         return secretPassword;
     }
 
-    @Bean("telegramToken")
-    public String telegramToken() {
-        return botToken;
-    }
-
     @Bean("customerTelegramToken")
     public String customerTelegramToken() {
         return customerTelegramToken;
@@ -87,11 +85,6 @@ public class AppConfig {
     @Bean("emergencyMenuUrl")
     public String emergencyMenuUrl() {
         return emergencyMenuUrl;
-    }
-
-    @Bean
-    public TelegramClient telegramClient() {
-        return new OkHttpTelegramClient(botToken);
     }
 
     @Bean
@@ -118,9 +111,10 @@ public class AppConfig {
             .withCredentials(new AWSStaticCredentialsProvider(credentials))
             .withEndpointConfiguration(
                 new AmazonS3ClientBuilder.EndpointConfiguration(
-                    "storage.yandexcloud.net", "ru-central1"
+                    s3Endpoint, "ru-central1"
                 )
             )
+            .withPathStyleAccessEnabled(s3PathStyleAccess)
             .build();
     }
 

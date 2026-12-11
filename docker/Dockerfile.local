@@ -1,0 +1,21 @@
+# syntax=docker/dockerfile:1
+FROM node:24-alpine AS frontend
+WORKDIR /workspace/forward-system-frontend
+COPY forward-system-frontend/package.json forward-system-frontend/package-lock.json ./
+RUN --mount=type=cache,target=/root/.npm npm ci
+COPY forward-system-frontend/ ./
+RUN npm run build
+
+FROM gradle:8.8.0-jdk21-alpine AS build
+WORKDIR /workspace
+COPY build.gradle.kts settings.gradle.kts ./
+COPY forward-system-frontend/build.gradle forward-system-frontend/
+COPY src/ src/
+COPY --from=frontend /workspace/src/main/resources/static/vue/ src/main/resources/static/vue/
+RUN --mount=type=cache,target=/home/gradle/.gradle gradle --no-daemon bootJar
+
+FROM eclipse-temurin:21-jre-alpine
+WORKDIR /app
+COPY --from=build /workspace/build/libs/*.jar app.jar
+EXPOSE 8081
+ENTRYPOINT ["java", "-Xmx768m", "-jar", "/app/app.jar"]

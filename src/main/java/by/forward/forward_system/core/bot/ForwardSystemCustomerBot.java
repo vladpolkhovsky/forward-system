@@ -3,6 +3,7 @@ package by.forward.forward_system.core.bot;
 import lombok.RequiredArgsConstructor;
 import lombok.SneakyThrows;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.event.ContextClosedEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
@@ -21,6 +22,7 @@ import java.util.Optional;
 import java.util.stream.Stream;
 
 @Component
+@ConditionalOnProperty(name = "telegram.enabled", havingValue = "true", matchIfMissing = true)
 @RequiredArgsConstructor
 public class ForwardSystemCustomerBot implements SpringLongPollingBot, LongPollingSingleThreadUpdateConsumer {
 

@@ -1,0 +1,12 @@
+.git
+.idea
+.gradle
+**/.gradle
+**/build
+**/node_modules
+**/dist
+**/*.tsbuildinfo
+**/.env
+**/.env.*
+docker/
+src/main/resources/static/vue/
