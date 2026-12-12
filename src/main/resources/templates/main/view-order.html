@@ -266,7 +266,7 @@
                 ["Объем", /^\d+(\s*[-–—]\s*\d+)?$/.test(amount) ? `${amount} страниц` : amount]
             ];
             const sections = [[
-                document.getElementById("orderTitle").textContent.trim(),
+                document.getElementById("orderTitle").textContent.replace("№", "#").trim(),
                 ...fields.filter(([, text]) => text).map(([label, text]) => `${label}: ${text};`)
             ].join("\n")];
 
