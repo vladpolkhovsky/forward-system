@@ -2,8 +2,13 @@ plugins {
     id("com.github.node-gradle.node") version "7.1.0"
 }
 
+node {
+    version = '24.22.1'
+    download = !project.hasProperty('useSystemNode')
+}
+
 task install(type: NpmTask) {
-    args = ['install']
+    args = ['ci']
 }
 
 task build(type: NpmTask) {

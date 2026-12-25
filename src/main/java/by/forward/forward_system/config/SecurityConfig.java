@@ -1,6 +1,5 @@
 package by.forward.forward_system.config;
 
-import java.util.Optional;
 import by.forward.forward_system.core.dto.auth.UserDto;
 import by.forward.forward_system.core.jpa.model.UserEntity;
 import by.forward.forward_system.core.jpa.repository.UserRepository;
@@ -8,7 +7,6 @@ import by.forward.forward_system.core.mapper.UserMapper;
 import lombok.AllArgsConstructor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.http.HttpHeaders;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
@@ -57,10 +55,7 @@ public class SecurityConfig {
             )
             .logout(t -> t.logoutUrl("/logout")
                 .logoutSuccessHandler((request, response, authentication) -> {
-                    HttpHeaders logoutHeaders = jwtRelatedThings.createLogoutHeaders();
-                    logoutHeaders.get(HttpHeaders.SET_COOKIE).forEach(cookie -> {
-                        response.addHeader(HttpHeaders.SET_COOKIE, cookie);
-                    });
+                    jwtRelatedThings.clearAuthCookie(response);
                     response.sendRedirect("/login");
                 })
                 .permitAll())
@@ -72,16 +67,14 @@ public class SecurityConfig {
 
                     UserDto userDto = userMapper.mapToAuthDto(byUsername);
 
-                    HttpHeaders logoutHeaders = jwtRelatedThings.createSuccessfulSignInHeaders(userDto);
-                    logoutHeaders.get(HttpHeaders.SET_COOKIE).forEach(cookie -> {
-                        response.addHeader(HttpHeaders.SET_COOKIE, cookie);
-                    });
+                    jwtRelatedThings.setAuthCookie(response, userDto);
 
                     response.sendRedirect("/main");
                 })
                 .permitAll())
-            .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
-            .sessionManagement(manager -> manager.sessionCreationPolicy(SessionCreationPolicy.STATELESS));;
+            // Form login must replace the old cookie without first sending a deletion for it.
+            .addFilterAfter(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
+            .sessionManagement(manager -> manager.sessionCreationPolicy(SessionCreationPolicy.STATELESS));
         return http.build();
     }
 

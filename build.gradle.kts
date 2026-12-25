@@ -73,10 +73,19 @@ dependencies {
     annotationProcessor("org.hibernate.orm:hibernate-jpamodelgen:6.5.2.Final")
 }
 
-tasks.withType<Test> {
-	//useJUnitPlatform()
+tasks.test {
+	useJUnitPlatform {
+		// Run the full application context test with ./gradlew test -Pintegration.
+		if (!project.hasProperty("integration")) {
+			excludeTags("integration")
+		}
+	}
 }
 
 tasks.build {
 	dependsOn(project("forward-system-frontend").tasks.build)
+}
+
+tasks.processResources {
+	mustRunAfter(":forward-system-frontend:build")
 }

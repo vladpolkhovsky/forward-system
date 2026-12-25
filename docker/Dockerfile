@@ -61,7 +61,7 @@ RUN ls
 RUN node -v
 RUN npm -v
 
-RUN gradle :forward-system-frontend:build
+RUN gradle -PuseSystemNode :forward-system-frontend:build
 
 RUN gradle clean build -x test -x :forward-system-frontend:build -x :forward-system-frontend:install
 

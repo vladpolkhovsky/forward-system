@@ -1,28 +1,27 @@
 package by.forward.forward_system.config;
 
+import by.forward.forward_system.core.dto.auth.UserDto;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import java.nio.charset.StandardCharsets;
-import java.time.Duration;
-import java.time.Instant;
-import java.time.LocalDateTime;
-import java.time.ZoneId;
-import java.util.Date;
-import java.util.Map;
-import by.forward.forward_system.core.dto.auth.UserDto;
 import io.jsonwebtoken.Claims;
-import io.jsonwebtoken.Jws;
 import io.jsonwebtoken.Jwts;
+import io.jsonwebtoken.MalformedJwtException;
 import io.jsonwebtoken.security.Keys;
+import jakarta.servlet.http.HttpServletResponse;
 import lombok.Data;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseCookie;
 import org.springframework.stereotype.Component;
-import org.springframework.util.LinkedMultiValueMap;
-import org.springframework.util.MultiValueMap;
+
 import javax.crypto.SecretKey;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.time.ZonedDateTime;
+import java.time.temporal.ChronoUnit;
+import java.util.Date;
+import java.util.Map;
 
 @Component
 @RequiredArgsConstructor
@@ -34,53 +33,31 @@ public class JwtRelatedThings {
     private final JwtProperties jwtProperties;
     private final ObjectMapper mapper;
 
-    private static Date toDate(LocalDateTime local) {
-        Instant instant = local.atZone(ZoneId.systemDefault()).toInstant();
-        return Date.from(instant);
-    }
-
-    public HttpHeaders createSuccessfulSignInHeaders(UserDto userDto) {
-        return HttpHeaders.readOnlyHttpHeaders(fromSingleValue(Map.of(HttpHeaders.SET_COOKIE, toCookie(createJwtToken(userDto)))));
-    }
-
-    public HttpHeaders createLogoutHeaders() {
-        return HttpHeaders.readOnlyHttpHeaders(fromSingleValue(Map.of(HttpHeaders.SET_COOKIE, toResetCookie())));
-    }
-
-    private static MultiValueMap<String, String> fromSingleValue(Map<String, String> map) {
-        LinkedMultiValueMap<String, String> mvm = new LinkedMultiValueMap<>();
-        map.forEach(mvm::add);
-        return mvm;
-    }
-
-    private String toCookie(String token) {
-        ResponseCookie cookie = ResponseCookie.from(jwtProperties.getJwtCookieName(), token)
-            .httpOnly(true)
-            .maxAge(Duration.ofDays(365))
-            .sameSite("Lax")
-            .path("/")
-            .build();
-        return cookie.toString();
-    }
-
-    private String toResetCookie() {
-        ResponseCookie cookie = ResponseCookie.from(jwtProperties.getJwtCookieName(), "")
-            .httpOnly(true)
-            .maxAge(0)
-            .sameSite("Lax")
-            .path("/")
-            .build();
-        return cookie.toString();
-    }
-
-    private String createJwtToken(UserDto userDto) {
-        return Jwts.builder()
+    public void setAuthCookie(HttpServletResponse response, UserDto userDto) {
+        ZonedDateTime issuedAt = ZonedDateTime.now().truncatedTo(ChronoUnit.SECONDS);
+        ZonedDateTime expiresAt = issuedAt.plusMonths(6);
+        String token = Jwts.builder()
             .subject(userDto.getUsername())
             .claims(mapper.convertValue(userDto, mapperTypeReference))
-            .expiration(toDate(LocalDateTime.now().plusMonths(6)))
-            .issuedAt(toDate(LocalDateTime.now()))
+            .expiration(Date.from(expiresAt.toInstant()))
+            .issuedAt(Date.from(issuedAt.toInstant()))
             .signWith(getSignKey())
             .compact();
+        writeCookie(response, token, Duration.between(issuedAt, expiresAt));
+    }
+
+    public void clearAuthCookie(HttpServletResponse response) {
+        writeCookie(response, "", Duration.ZERO);
+    }
+
+    private void writeCookie(HttpServletResponse response, String token, Duration maxAge) {
+        ResponseCookie cookie = ResponseCookie.from(jwtProperties.getJwtCookieName(), token)
+            .httpOnly(true)
+            .maxAge(maxAge)
+            .sameSite("Lax")
+            .path("/")
+            .build();
+        response.addHeader(HttpHeaders.SET_COOKIE, cookie.toString());
     }
 
     private SecretKey getSignKey() {
@@ -88,10 +65,14 @@ public class JwtRelatedThings {
     }
 
     public UserDto parseJwtToken(String token) {
-        Jws<Claims> claimsJws = Jwts.parser().verifyWith(getSignKey()).build()
-            .parseSignedClaims(token);
-        Claims payload = claimsJws.getPayload();
-        return mapper.convertValue(payload, UserDto.class);
+        Claims payload = Jwts.parser().verifyWith(getSignKey()).build()
+            .parseSignedClaims(token).getPayload();
+        UserDto user = mapper.convertValue(payload, UserDto.class);
+        if (payload.getExpiration() == null || user.getId() == null || user.getUsername() == null
+            || user.getUsername().isBlank() || user.getRoles() == null) {
+            throw new MalformedJwtException("Missing session data");
+        }
+        return user;
     }
 
     @Data
